@@ -1,0 +1,61 @@
+// ==============================================================================
+// Qlik Master Calendar
+// Version : 0.6.1
+// ==============================================================================
+
+// 1. НАСТРОЙКИ / SETTINGS ------------------------------------------------------
+SET FirstWeekDay = 0;   // 0 = Понедельник (ВАЖНО для логики IsWeekend)
+SET BrokenWeeks  = 0;   // 0 = Непрерывные недели (стандарт ISO 8601)
+SET ReferenceDay = 4;   // 4 = Неделя 1 содержит минимум 4 дня января
+
+Let vStartDate = Date#('2024.01.01', 'YYYY.MM.DD');  // начало календаря
+Let vToday     = Today(1);                           // "сегодня" (без времени)
+Let vEndDate   = $(#vToday);                         // конец календаря
+
+// 2. ГЕНЕРАЦИЯ КАЛЕНДАРЯ / CALENDAR ---------------------------------------------
+[calendar_]:
+Load
+    // --- Блок 1. Базовые атрибуты ---
+    Date(RawDate, 'YYYY.MM.DD') as Date_,
+    Date(MonthStart(RawDate), 'YYYY.MM') as Month_,
+    Year(RawDate) as Year_,
+    Week(RawDate) as Week_,
+    WeekDay(RawDate) as WeekDay_,
+    WeekYear(RawDate) as WeekYear_,
+    Dual(WeekYear(RawDate) & '-W' & Num(Week(RawDate), '00'), WeekStart(RawDate)) as YearWeek,
+    MonthName(RawDate) as MonthName_,
+    Quarter(RawDate) as Quarter_,
+    Dual(Year(RawDate) & ' - ' & Quarter(RawDate), QuarterStart(RawDate)) as QuarterYear,
+
+    // --- Блок 2. Флаги текущего периода ---
+    If(Num(WeekDay(RawDate)) >= 5, 1, 0) as IsWeekend,   // 5 = сб, 6 = вс (при FirstWeekDay = 0)
+    If(Day(RawDate) = 1, 1, 0) as IsFirstDayOfMonth,
+    If(Floor(MonthEnd(RawDate)) = RawDate, 1, 0) as IsLastDayOfMonth,
+    If(MonthStart(RawDate) = MonthStart($(#vToday)), 1, 0) as IsCurrentMonth,
+    If(Year(RawDate) = Year($(#vToday)), 1, 0) as IsCurrentYear,
+    If(QuarterStart(RawDate) = QuarterStart($(#vToday)), 1, 0) as IsCurrentQuarter,
+    If(RawDate = $(#vToday) - 1, 1, 0) as IsYesterday,
+
+    // --- Блок 3. Offsets (смещения относительно vToday) ---
+    ($(#vToday) - RawDate) as DaysAgo,
+    (WeekStart($(#vToday)) - WeekStart(RawDate)) / 7 as WeeksAgo,
+    (Year($(#vToday)) - Year(RawDate)) * 12 + (Month($(#vToday)) - Month(RawDate)) as MonthsAgo,
+    (Year($(#vToday)) - Year(RawDate)) * 4 + (Quarter($(#vToday)) - Quarter(RawDate)) as QuartersAgo,
+    (Year($(#vToday)) - Year(RawDate)) as YearsAgo,
+
+    // --- Блок 4. To-date флаги ---
+    If(RawDate >= MonthStart($(#vToday)) and RawDate <= $(#vToday), 1, 0) as IsMTD,
+    If(RawDate >= QuarterStart($(#vToday)) and RawDate <= $(#vToday), 1, 0) as IsQTD,
+    If(RawDate >= YearStart($(#vToday)) and RawDate <= $(#vToday), 1, 0) as IsYTD,
+    If(RawDate >= AddMonths(MonthStart($(#vToday)), -1) and RawDate <= AddMonths($(#vToday), -1), 1, 0) as IsPMTD,
+    If(RawDate >= AddYears(MonthStart($(#vToday)), -1) and RawDate <= AddYears($(#vToday), -1), 1, 0) as IsPYMTD,
+    If(RawDate >= AddYears(QuarterStart($(#vToday)), -1) and RawDate <= AddYears($(#vToday), -1), 1, 0) as IsPYQTD,
+    If(RawDate >= YearStart($(#vToday), -1) and RawDate <= AddYears($(#vToday), -1), 1, 0) as IsPYTD,
+
+    // --- Блок 5. Скользящие окна (включая сегодняшний день) ---
+    If($(#vToday) - RawDate >= 0 and $(#vToday) - RawDate <= 6, 1, 0) as IsL7D
+;
+// 3. ИСТОЧНИК ДАННЫХ / SOURCE (генерация строк) ---------------------------------
+Load
+    $(#vStartDate) + RecNo() - 1 as RawDate
+AutoGenerate $(#vEndDate) - $(#vStartDate) + 1;
